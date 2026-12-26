@@ -13,6 +13,15 @@ Un dashboard Streamlit de 7 onglets, chacun avec une vue Joueurs et une vue Club
 
 *Capture réelle, saison 2025-26, avec seulement 2 saisons chargées pour l'occasion. Les photos de joueurs, issues de Transfermarkt, sont masquées sur cette image publique.*
 
+**Sommaire** : [Ce que fait l'outil](#ce-que-fait-loutil) · [Les 29 profils](#les-29-profils-tactiques) · [Calcul de l'indice](#comment-lindice-est-calculé) · [Autres calculs](#les-autres-calculs) · [Données](#données) · [Démarrage](#démarrage) · [Limites](#limites)
+
+## Le problème
+
+Un classement de buteurs ne dit pas si un ailier crée, provoque ou finit. Et comparer les passes d'un défenseur central à celles d'un avant-centre n'apprend rien. Deux questions guident donc l'outil :
+
+- **Quel type de joueur est-ce ?** La réponse est un profil tactique, pas un rang.
+- **Est-il bon dans ce rôle ?** La réponse est un percentile, mesuré parmi les joueurs du même poste.
+
 ## Ce que fait l'outil
 
 | Onglet | Joueurs | Clubs |
@@ -24,6 +33,32 @@ Un dashboard Streamlit de 7 onglets, chacun avec une vue Joueurs et une vue Club
 | **Tendances** | Sur et sous-performeurs par rapport à l'xG, veille médias | |
 | **Composition** | Onze et 7 remplaçants sur 7 schémas tactiques | |
 | **Story** | Cartes épinglées assemblées en un fil de texte, encore en cours | |
+
+## Les 29 profils tactiques
+
+| Poste | Profils |
+|---|---|
+| **Gardien** | Classique, Stoppeur, Moderne |
+| **Défenseur central** | Stoppeur, Relanceur, Athlétique, Moderne |
+| **Latéral** | Arrière latéral, Offensif, Intérieur |
+| **Milieu défensif** | Sentinelle, Récupérateur, Meneur en retrait |
+| **Milieu central** | Box-to-box, Mezzala, Relayeur |
+| **Milieu offensif** | Meneur de jeu, Meneur excentré |
+| **Ailier** | Défensif, Intérieur, De profondeur, Provocateur, Buteur |
+| **Attaquant** | Faux 9, Pivot, De pressing, De profondeur, Renard des surfaces, Complet |
+
+Chaque profil est une liste de métriques pondérées dans `config.py`. En ajouter un ne demande donc aucun nouveau calcul. Par exemple, l'**Ailier Intérieur** :
+
+| Métrique | Poids |
+|---|---:|
+| Passes décisives attendues (xAG) | 22 % |
+| Passes clés | 20 % |
+| Centres dans la surface | 15 % |
+| Passes décisives | 15 % |
+| Actions menant à un tir | 15 % |
+| Courses progressives | 13 % |
+
+Un poids peut être négatif : pour un gardien, encaisser beaucoup de buts fait baisser la note.
 
 ## Comment l'indice est calculé
 
@@ -37,14 +72,31 @@ flowchart LR
 ```
 
 - **Par profil.** Pour chacun des 29 archétypes, l'indice est la moyenne pondérée des percentiles du joueur sur les métriques de ce profil. Le meilleur score désigne son profil dominant.
-- **Contre son poste.** Les percentiles se calculent parmi les joueurs de même poste ayant au moins 500 minutes.
+- **Contre son poste.** Les percentiles se calculent parmi les joueurs de même poste. Il faut avoir joué au moins 1 000 minutes pour entrer dans la référence de la fiche joueur. Le seuil descend à 500 minutes pour les joueurs similaires et l'évolution entre saisons, et il est réglable dans le classement.
 - **Ramené à 90 minutes.** Les statistiques cumulées sont normalisées, pas les taux comme le pourcentage de passes réussies.
+- **Tolérant aux trous.** Une métrique absente est ignorée et les poids restants sont rééquilibrés. L'indice reste calculable sur une saison partielle, mais il repose alors sur moins d'informations.
 
 Exemple de la capture : Bukayo Saka, 77/100 en Ailier Intérieur, devant Faux 9 (68) et Attaquant Pivot (63).
 
+## Les autres calculs
+
+| Calcul | Méthode |
+|---|---|
+| **Joueurs similaires** | Distance euclidienne sur les métriques du poste, standardisées, puis convertie en pourcentage de compatibilité |
+| **Style de jeu des clubs** | K-means, de 2 à 8 groupes au choix |
+| **Indices de club** | Moyenne des percentiles sur sept familles : créativité, danger, progression, pressing, récupération, discipline, possession |
+| **Sur et sous-performance** | Écart entre buts marqués et buts attendus, à partir de 600 minutes |
+| **Note par match** | Actions positives moins négatives, comparées aux autres matchs **du même joueur** : 5 est son match moyen |
+
+### Veille médias
+
+L'application lit huit flux RSS français et internationaux sur sept jours, puis demande à Claude Haiku d'en dégager jusqu'à 20 tendances. Chaque tendance est classée (transfert, blessure, crise défensive, etc.) et rattachée au club ou au joueur correspondant dans les données, pour ouvrir directement la bonne fiche.
+
+La clé `ANTHROPIC_API_KEY` se place dans l'environnement ou dans `.streamlit/secrets.toml`.
+
 ## Quelques problèmes concrets résolus
 
-- **Rapprocher deux sources aux noms différents.** « Paris S-G » contre « Paris Saint-Germain » : normalisation, table d'environ 70 alias, puis correspondance floue avec `rapidfuzz`.
+- **Rapprocher deux sources aux noms différents.** « Paris S-G » contre « Paris Saint-Germain » : normalisation, table de 85 alias, puis correspondance floue avec `rapidfuzz`.
 - **Ne pas figer l'interface.** Un bouton « Afficher » attend le clic avant de charger les données lourdes.
 - **Continuer sans clé ni module.** L'application tourne sans Transfermarkt, et la veille médias sans clé API.
 - **Séparer les calculs de l'interface.** `data/processor.py` n'appelle jamais Streamlit, et `data/loader.py` est le seul fichier qui lit des CSV.
@@ -71,7 +123,17 @@ python -m venv .venv
 .venv/Scripts/streamlit run app.py
 ```
 
-Sans données, il faut d'abord alimenter les dossiers de saison avec `DataBaseHome.ipynb` ou `python -m data.scraper --season 2526`, puis `python -m transfermarkt.scraper` pour Transfermarkt (jeton Kaggle requis).
+Ces commandes sont pour Windows. Sous Linux ou macOS, remplacer `.venv/Scripts/` par `.venv/bin/`.
+
+Sans données, il faut d'abord alimenter les dossiers de saison :
+
+```bash
+python -m data.scraper --seasons 2526 --dry-run     # montre ce qui serait téléchargé
+python -m data.scraper --seasons 2526 --proxy ...   # FBref bloque les adresses résidentielles
+python -m transfermarkt.scraper                     # photos, logos et valeurs, jeton Kaggle requis
+```
+
+Le notebook `DataBaseHome.ipynb` fait la même extraction FBref, étape par étape.
 
 ## Structure
 
